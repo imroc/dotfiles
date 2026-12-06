@@ -10,4 +10,5 @@ rex.bind("cmd+j", "pane.focus.down")
 
 -- zoom
 rex.unbind("cmd+enter")
+rex.unbind("cmd+shift+enter")
 rex.bind("cmd+enter", "pane.zoom")
