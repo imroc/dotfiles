@@ -49,10 +49,16 @@ vim.g.maplocalleader = ","
 -- 如果启用动画会导致 gg/G 可能无法移动到首行/尾行
 vim.g.snacks_animate = false
 
--- Orca 终端无 SSH_* 变量，但会注入 TERM_PROGRAM=Orca；此时若不强制 OSC 52，
--- nvim 会因 DISPLAY=:99（Orca 自带 Xvfb）+ xclip 存在而选择 X11 provider，
--- 剪贴板写入 headless Xvfb，无法同步到 Mac 系统剪贴板
-if vim.env.SSH_CONNECTION or vim.env.SSH_TTY or vim.env.TERM_PROGRAM == "Orca" then
+-- 终端在别处（SSH / Orca / Rex）或本机没有系统剪贴板后端（X11 / Wayland / macOS pbcopy）
+-- 时统一强制 OSC 52：把文本编码进终端输出流，由外层终端（Rex for Mac、Ghostty 等）
+-- 写入宿主的系统剪贴板。否则 nvim 会选中 xclip/xsel，在无 DISPLAY 的 devcontainer 里报
+-- "No provider"；Orca 自带 Xvfb 时更会静默写进 headless Xvfb。
+-- Rex pane 注入 REX_BLOCK 与 TERM_PROGRAM=rex（实测），且 opt.clipboard=unnamedplus 会让
+-- nvim 跳过 OSC 52 自动检测，所以必须显式指定。
+local has_local_clipboard = (vim.env.DISPLAY or vim.env.WAYLAND_DISPLAY)
+  or (vim.fn.has("macunix") == 1 and vim.fn.executable("pbcopy") == 1)
+if vim.env.SSH_CONNECTION or vim.env.SSH_TTY or vim.env.TERM_PROGRAM == "Orca"
+  or vim.env.REX_BLOCK or not has_local_clipboard then
   local function paste()
     return { vim.fn.split(vim.fn.getreg(""), "\n"), vim.fn.getregtype("") }
   end
