@@ -20,3 +20,6 @@ rex.bind("cmd+r", "client.tab.rename")
 
 -- sidebar
 rex.bind("cmd+b", "client.sidebar.toggle")
+
+-- quick terminal
+rex.bind("cmd+/", "client.quick_terminal.toggle")
