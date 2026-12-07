@@ -19,4 +19,4 @@ rex.bind("cmd+enter", "pane.zoom")
 rex.bind("cmd+r", "client.tab.rename")
 
 -- sidebar
-client.sidebar.toggle("cmd+b", "client.sidebar.toggle")
+rex.bind("cmd+b", "client.sidebar.toggle")
