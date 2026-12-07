@@ -1,6 +1,8 @@
 -- session
 rex.unbind("cmd+k")
-rex.bind("cmd+ctrl+k", "session.switch")
+rex.unbind("cmd+shift+s")
+rex.bind("cmd+shift+s", "session.switch")
+rex.bind("cmd+shift+r", "session.rename")
 
 -- navigation
 rex.bind("cmd+h", "pane.focus.left")
@@ -12,3 +14,9 @@ rex.bind("cmd+j", "pane.focus.down")
 rex.unbind("cmd+enter")
 rex.unbind("cmd+shift+enter")
 rex.bind("cmd+enter", "pane.zoom")
+
+-- tab
+rex.bind("cmd+r", "client.tab.rename")
+
+-- sidebar
+client.sidebar.toggle("cmd+b", "client.sidebar.toggle")
