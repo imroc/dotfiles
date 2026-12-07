@@ -53,3 +53,14 @@ rex.bind("resize/shift+l", "pane.resize", {
 })
 rex.bind("resize/=", "pane.balance")
 rex.bind("resize/enter", "client.mode.exit")
+
+-- scroll
+rex.mode("scroll", { exclusive = true })
+rex.bind("cmd+u", "client.mode.enter", { name = "scroll" })
+rex.bind("scroll/u", "client.scroll.page_up")
+rex.bind("scroll/d", "client.scroll.page_down")
+rex.bind("scroll/k", "client.scroll.lines", { count = -1 })
+rex.bind("scroll/j", "client.scroll.lines", { count = 1 })
+rex.bind("scroll/g", "client.scroll.top")
+rex.bind("scroll/shift+g", "client.scroll.bottom")
+rex.bind("scroll/enter", "client.mode.exit")
