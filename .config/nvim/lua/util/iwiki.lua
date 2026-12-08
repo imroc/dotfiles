@@ -10,6 +10,97 @@ local cmd = "iwiki"
 -- 图片下载相关
 local image_cache_dir = vim.fn.stdpath("cache") .. "/iwiki/images"
 local downloading = {} -- 正在下载的 attachment id 集合
+-- 缓存文件后缀必须与真实格式一致：snacks.nvim 按扩展名决定是否用 magick 转 PNG，
+-- 且 image.util.dim() 会校验 PNG 魔数；把 SVG 存成 .png 会在 hover 时直接 assert 报错。
+local image_exts = { "png", "svg", "jpg", "jpeg", "gif", "webp" }
+local svg_render_tried = {} -- 避免对无 Chrome 的环境反复尝试截图
+
+--- 读文件头识别图片真实格式
+---@param path string
+---@return string|nil
+local function detect_image_ext(path)
+  local fd = io.open(path, "rb")
+  if not fd then
+    return nil
+  end
+  local head = fd:read(256) or ""
+  fd:close()
+  if head:sub(1, 8) == "\137PNG\r\n\26\n" then
+    return "png"
+  elseif head:sub(1, 3) == "\255\216\255" then
+    return "jpg"
+  elseif head:sub(1, 4) == "GIF8" then
+    return "gif"
+  elseif head:sub(1, 4) == "RIFF" and head:sub(9, 12) == "WEBP" then
+    return "webp"
+  elseif head:find("<svg", 1, true) or head:find("<?xml", 1, true) then
+    return "svg"
+  end
+  return nil
+end
+
+-- iWiki 可编辑 drawio 附件的显示图是 SVG，文字放在 <foreignObject> 的 HTML 里、
+-- 颜色用 CSS light-dark()：magick 与 librsvg 都渲染不了（magick 直接报错、rsvg 丢文字）。
+-- 只有浏览器能画全，所以下载 SVG 后顺带用 headless Chrome 截一份真 PNG 给 snacks 用。
+local chrome_candidates = {
+  "chromium",
+  "chromium-browser",
+  "google-chrome",
+  "google-chrome-stable",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+}
+
+local function find_chrome()
+  for _, c in ipairs(chrome_candidates) do
+    if vim.fn.executable(c) == 1 then
+      return c
+    end
+  end
+  return nil
+end
+
+--- 读 SVG 根标签的宽高，用来定截图的窗口尺寸
+---@param path string
+---@return number|nil, number|nil
+local function svg_size(path)
+  local fd = io.open(path, "r")
+  if not fd then
+    return nil, nil
+  end
+  -- drawio 的 <svg> 把整个 mxfile 塞进 content 属性，根标签可达 20KB+
+  local head = fd:read(65536) or ""
+  fd:close()
+  local w = tonumber(head:match('width="([%d%.]+)'))
+  local h = tonumber(head:match('height="([%d%.]+)'))
+  if w and h then
+    return math.floor(w), math.floor(h)
+  end
+  return nil, nil
+end
+
+--- SVG → PNG 的截图命令（无可用 Chrome 或读不到尺寸时返回 nil）
+---@param svg string
+---@param png string
+---@return string[]|nil
+local function svg_to_png_cmd(svg, png)
+  local chrome = find_chrome()
+  local w, h = svg_size(svg)
+  if not chrome or not w then
+    return nil
+  end
+  return {
+    chrome,
+    "--headless",
+    "--no-sandbox",
+    "--disable-gpu",
+    "--disable-dev-shm-usage",
+    "--hide-scrollbars",
+    "--force-device-scale-factor=2",
+    "--window-size=" .. w .. "," .. h,
+    "--screenshot=" .. png,
+    "file://" .. svg,
+  }
+end
 
 function M.is_iwiki()
   local dir = vim.fn.expand("%:p:h")
@@ -201,40 +292,166 @@ function M.is_iwiki_image(src)
   return src:match("/tencent/api/attachments/s3/url%?attachmentid=%d+") ~= nil
 end
 
---- 获取缓存文件路径
+--- 获取缓存文件路径（可指定真实格式后缀，默认 .png）
 ---@param id string
+---@param ext? string
 ---@return string
-function M.get_image_cache_path(id)
-  return image_cache_dir .. "/" .. id .. ".png"
+function M.get_image_cache_path(id, ext)
+  return image_cache_dir .. "/" .. id .. "." .. (ext or "png")
+end
+
+--- 把 SVG 渲染成真 PNG（snacks 只认 PNG；失败时保留 .svg 让它自己尝试 magick）
+---@param id string
+---@param svg string
+---@param on_done? fun() 渲染完成回调（传则异步，不传则同步等待）
+function M.render_svg_png(id, svg, on_done)
+  local png = M.get_image_cache_path(id)
+  if vim.fn.filereadable(png) == 1 and detect_image_ext(png) == "png" then
+    if on_done then
+      on_done()
+    end
+    return
+  end
+  local argv = svg_to_png_cmd(svg, png)
+  if not argv then
+    if on_done then
+      on_done()
+    end
+    return
+  end
+  local function done(code)
+    if code ~= 0 then
+      vim.fn.delete(png)
+    end
+    if on_done then
+      vim.schedule(on_done)
+    end
+  end
+  if on_done then
+    vim.system(argv, {}, function(result)
+      done(result.code)
+    end)
+  else
+    done(vim.system(argv):wait().code)
+  end
+end
+
+--- 返回 snacks 应使用的缓存路径（后缀与内容一致，优先真 PNG）
+--- 顺带自愈历史脏缓存：早期一律存成 .png，内容若其实是 SVG 则改名并重渲染一份真 PNG
+---@param id string
+---@return string|nil
+function M.get_cached_image_path(id)
+  local png = M.get_image_cache_path(id)
+  if vim.fn.filereadable(png) == 1 then
+    local ext = detect_image_ext(png)
+    if ext and ext ~= "png" then
+      local src = M.get_image_cache_path(id, ext)
+      if vim.fn.rename(png, src) == 0 then
+        svg_render_tried[id] = true
+        M.render_svg_png(id, src)
+        if vim.fn.filereadable(png) == 1 then
+          return png
+        end
+        return src
+      end
+    end
+    return png
+  end
+  for _, ext in ipairs(image_exts) do
+    local path = M.get_image_cache_path(id, ext)
+    if vim.fn.filereadable(path) == 1 then
+      -- 只有 .svg 的存量缓存（Chrome 曾经不可用 / 早期改名遗留）补一份真 PNG
+      if ext == "svg" and not svg_render_tried[id] then
+        svg_render_tried[id] = true
+        M.render_svg_png(id, path)
+        if vim.fn.filereadable(png) == 1 then
+          return png
+        end
+      end
+      return path
+    end
+  end
+  return nil
 end
 
 --- 检查缓存是否存在
 ---@param id string
 ---@return boolean
 function M.image_cache_exists(id)
-  return vim.fn.filereadable(M.get_image_cache_path(id)) == 1
+  return M.get_cached_image_path(id) ~= nil
+end
+
+--- 把刚下载的临时文件按真实格式落到缓存目录
+---@param id string
+---@param tmp string
+---@return string|nil 缓存路径
+function M.cache_download(id, tmp)
+  local ext = detect_image_ext(tmp)
+  if not ext then
+    vim.fn.delete(tmp)
+    return nil
+  end
+  local target = M.get_image_cache_path(id, ext)
+  if vim.fn.rename(tmp, target) ~= 0 then
+    vim.fn.delete(tmp)
+    return nil
+  end
+  return target
+end
+
+--- 同步下载（markdown-preview 打开前预热缓存用）
+---@param id string
+---@return string|nil
+function M.download_image_sync(id)
+  local cached = M.get_cached_image_path(id)
+  if cached then
+    return cached
+  end
+  vim.fn.mkdir(image_cache_dir, "p")
+  local tmp = image_cache_dir .. "/" .. id .. ".download"
+  local result = vim.system({ cmd, "download", id, tmp }):wait()
+  if result.code ~= 0 then
+    vim.fn.delete(tmp)
+    return nil
+  end
+  local path = M.cache_download(id, tmp)
+  if path and path:match("%.svg$") then
+    M.render_svg_png(id, path)
+  end
+  return M.get_cached_image_path(id)
 end
 
 --- 异步下载图片
 ---@param id string
 ---@param on_done? fun() 下载完成回调
 function M.download_image_async(id, on_done)
-  if downloading[id] then
+  if downloading[id] or M.get_cached_image_path(id) then
     return
   end
-
-  local cache_path = M.get_image_cache_path(id)
 
   -- 确保缓存目录存在
   vim.fn.mkdir(image_cache_dir, "p")
 
   downloading[id] = true
+  local tmp = image_cache_dir .. "/" .. id .. ".download"
 
-  vim.system({ cmd, "download", id, cache_path }, { text = true }, function(result)
-    downloading[id] = nil
-    if result.code == 0 and on_done then
-      vim.schedule(on_done)
-    end
+  vim.system({ cmd, "download", id, tmp }, { text = true }, function(result)
+    vim.schedule(function()
+      downloading[id] = nil
+      if result.code ~= 0 then
+        vim.fn.delete(tmp)
+        return
+      end
+      local path = M.cache_download(id, tmp)
+      if not path then
+        return
+      end
+      if path:match("%.svg$") then
+        M.render_svg_png(id, path, on_done)
+      elseif on_done then
+        on_done()
+      end
+    end)
   end)
 end
 
@@ -252,10 +469,9 @@ function M.resolve_image(file, src)
     return nil
   end
 
-  local cache_path = M.get_image_cache_path(id)
-
-  if M.image_cache_exists(id) then
-    return cache_path
+  local cached = M.get_cached_image_path(id)
+  if cached then
+    return cached
   end
 
   -- 异步下载，完成后刷新当前 buffer 的图片
@@ -269,8 +485,8 @@ function M.resolve_image(file, src)
     end
   end)
 
-  -- 返回缓存路径（即使还不存在，snacks 会处理文件不存在的情况）
-  return cache_path
+  -- 返回一个占位路径（文件还不存在，snacks 会跳过；下载完成后刷新再取真实后缀）
+  return M.get_image_cache_path(id)
 end
 
 return M

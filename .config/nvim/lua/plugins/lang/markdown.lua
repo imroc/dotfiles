@@ -60,7 +60,6 @@ return {
     "iamcco/markdown-preview.nvim",
     keys = (function()
       local iwiki = require("util.iwiki")
-      local image_cache_dir = vim.fn.stdpath("cache") .. "/iwiki/images"
 
       --- Download all iwiki images in buffer to local cache (sync).
       --- Called before preview opens to ensure cache is warm.
@@ -68,9 +67,7 @@ return {
         local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
         for _, line in ipairs(lines) do
           for id in line:gmatch("attachmentid=(%d+)") do
-            if not iwiki.image_cache_exists(id) then
-              vim.system({ "iwiki", "download", id, iwiki.get_image_cache_path(id) }):wait()
-            end
+            iwiki.download_image_sync(id)
           end
         end
       end
@@ -79,16 +76,27 @@ return {
       --- The observer persists through content updates (WebSocket innerHTML pushes)
       --- because markdown-preview doesn't reload the page.
       local function inject_iwiki_observer(surface)
-        local js = string.format([[
+        -- 把 id → 后缀传给 JS 拼 src；浏览器优先显示原始 SVG（支持 foreignObject 文字
+        -- 与 light-dark 明暗），没有 .svg 才用 Chrome 截出的 .png
+        local exts = {}
+        local buf = vim.api.nvim_get_current_buf()
+        for _, line in ipairs(vim.api.nvim_buf_get_lines(buf, 0, -1, false)) do
+          for id in line:gmatch("attachmentid=(%d+)") do
+            exts[id] = vim.fn.filereadable(iwiki.get_image_cache_path(id, "svg")) == 1 and "svg" or "png"
+          end
+        end
+        -- 长字符串用 [=[ ]=]：JS 里 EXTS[m[1]] 含 "]]"，用 [[ ]] 会被截断
+        local js = string.format([=[
 (function() {
   if (window._iwikiObserver) return;
   var CACHE = '/_local_image_%%2FUsers%%2Froc%%2F.cache%%2Fnvim%%2Fiwiki%%2Fimages%%2F';
+  var EXTS = %s;
   function rewrite() {
     document.querySelectorAll('img').forEach(function(img) {
       var s = img.getAttribute('src');
       if (s && s.indexOf('attachmentid') !== -1 && s.indexOf('.cache') === -1) {
         var m = s.match(/attachmentid(?:%%3D|=)(\d+)/);
-        if (m) img.src = CACHE + m[1] + '.png';
+        if (m) img.src = CACHE + m[1] + '.' + (EXTS[m[1]] || 'png');
       }
     });
   }
@@ -98,7 +106,7 @@ return {
   obs.observe(target, {childList: true, subtree: true});
   window._iwikiObserver = obs;
 })()
-]])
+]=], vim.json.encode(exts))
         vim.fn.jobstart({ "cmux", "browser", "eval", "--surface", surface, "--script", js })
       end
 
