@@ -89,6 +89,7 @@ vim.keymap.set(
 )
 vim.keymap.set("n", "<leader>odn", "<cmd>edit ~/.config/nvim/init.lua<cr>", { desc = "[P]Neovim" })
 vim.keymap.set("n", "<leader>odo", "<cmd>edit ~/.config/opencode/opencode.jsonc<cr>", { desc = "[P]OpenCode" })
+vim.keymap.set("n", "<leader>odr", "<cmd>edit ~/.config/rex/init.lua<cr>", { desc = "[P]Rex" })
 vim.keymap.set("n", "<leader>ods", "<cmd>edit ~/.config/sketchybar/sketchybarrc<cr>", { desc = "[P]Sketchybar" })
 vim.keymap.set("n", "<leader>odt", "<cmd>edit ~/.config/tmux/tmux.conf.local<cr>", { desc = "[P]Tmux" })
 vim.keymap.set("n", "<leader>odw", "<cmd>edit ~/.config/wezterm/wezterm.lua<cr>", { desc = "[P]Wezterm" })
