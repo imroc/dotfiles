@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 
 # Generic bluetooth device status plugin.
-# Requires env var BT_DEVICE (MAC address) set by the item definition.
+# 连接状态由 sketchybar-notifier 用 IOBluetooth 查询后，随
+# bt_<name>_status_change 事件的 CONNECTED=0|1 参数推送。
+# macOS 蓝牙权限按程序授权（TCC），只有 notifier 有权查询，
+# 本脚本不能自己调 blueutil。
 
-source "$CONFIG_DIR/themes/tokyonight"
+# sketchybar --update / --reload 时没有事件参数，保持现状，等 notifier 推送
+[[ -n "$CONNECTED" ]] || exit 0
 
-connected=$(/opt/homebrew/bin/blueutil --is-connected "$BT_DEVICE" 2>/dev/null)
-
-if [[ "$connected" == "1" ]]; then
+if [[ "$CONNECTED" == "1" ]]; then
   sketchybar --set "$NAME" drawing=on
 else
   sketchybar --set "$NAME" drawing=off

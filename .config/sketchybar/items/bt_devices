@@ -4,16 +4,18 @@ source "$CONFIG_DIR/environment"
 source "$THEME_DIR/tokyonight"
 
 # ── Bluetooth devices ────────────────────────────────────────
-#   name            MAC                 icon
+#   显隐由 sketchybar-notifier 推送 CONNECTED=0|1 驱动（它有蓝牙权限），
+#   本处不做轮询，插件也不查蓝牙。
+#   name            icon
 devices=(
-  "bt_freearc      64-b0-e8-fb-56-68   󱡏"   # HUAWEI FreeArc 耳挂耳机
-  "bt_headphone    88-c9-e8-24-e6-7e   󰋋"   # Sony WH-1000XM4 头戴耳机
-  "bt_keyboard     f5-aa-e4-10-93-dd   󰌌"   # HHKB 键盘
-  "bt_mouse        00-81-2a-94-bd-6c   󰍽"   # Magic 鼠标
+  "bt_freearc      󱡏"   # HUAWEI FreeArc 耳挂耳机
+  "bt_headphone    󰋋"   # Sony WH-1000XM4 头戴耳机
+  "bt_keyboard     󰌌"   # HHKB 键盘
+  "bt_mouse        󰍽"   # Magic 鼠标
 )
 
 for entry in "${devices[@]}"; do
-  read -r name addr icon <<<"$entry"
+  read -r name icon <<<"$entry"
 
   sketchybar --add event "${name}_status_change"
 
@@ -29,6 +31,5 @@ for entry in "${devices[@]}"; do
     icon.padding_left=0 \
     icon.padding_right=6 \
     label.drawing=off \
-    update_freq=60 \
-    script="BT_DEVICE=$addr $PLUGIN_DIR/bt_device"
+    script="$PLUGIN_DIR/bt_device"
 done

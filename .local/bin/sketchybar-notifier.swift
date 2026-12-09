@@ -9,7 +9,11 @@
 //
 // 当前监听：
 //   - 输入法切换    → input_method_change
-//   - 蓝牙连接/断开 → bt_{name}_status_change + 系统通知
+//   - 蓝牙连接/断开 → bt_{name}_status_change CONNECTED=0|1 + 系统通知
+//
+// 蓝牙状态由本进程用 IOBluetooth 查询后推给 sketchybar：macOS 的蓝牙权限按程序授权
+// （TCC），launchd 启动的 sketchybar 没有该权限，其插件调 blueutil 会被拒绝；
+// 本程序已在「系统设置 → 隐私与安全性 → 蓝牙」中授权，是唯一的状态源。
 //
 // 编译：swiftc -O -framework IOBluetooth -o ~/.cache/sketchybar-notifier sketchybar-notifier.swift
 // 服务：~/Library/LaunchAgents/com.roc.sketchybar-notifier.plist (launchd, KeepAlive)
@@ -43,19 +47,12 @@ enum Notify {
 enum SketchyBar {
     static let path = "/opt/homebrew/bin/sketchybar"
 
-    /// 触发一个 sketchybar 自定义事件
-    static func trigger(_ event: String) {
+    /// 触发一个 sketchybar 自定义事件，可附带 KEY=VALUE 环境变量传给订阅脚本
+    static func trigger(_ event: String, _ env: [String] = []) {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: path)
-        task.arguments = ["--trigger", event]
+        task.arguments = ["--trigger", event] + env
         try? task.run()
-    }
-
-    /// 批量触发多个事件
-    static func trigger(_ events: [String]) {
-        for event in events {
-            trigger(event)
-        }
     }
 }
 
@@ -80,7 +77,7 @@ class InputMethodObserver {
 //
 // 原理：通过 IOBluetooth 框架注册全局连接通知，任意蓝牙设备连接时回调；
 //       再对已连接设备注册断开通知。覆盖所有蓝牙设备的连接/掉线/关机场景。
-// 事件：bt_{name}_status_change → sketchybar items/bt_devices
+// 事件：bt_{name}_status_change CONNECTED=0|1 → sketchybar items/bt_devices
 // 通知：关注列表中的设备连接/断开时发送系统通知
 //
 // 注意：需要在「系统设置 → 隐私与安全性 → 蓝牙」中授权本程序。
@@ -109,11 +106,16 @@ class BluetoothObserver: NSObject {
         super.init()
         IOBluetoothDevice.register(forConnectNotifications: self,
             selector: #selector(deviceConnected(_:device:)))
+        // 启动时推一次全量状态；低频兜底让 sketchybar reload 后也能自愈
+        refresh()
+        Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
+            self?.refresh()
+        }
     }
 
     @objc func deviceConnected(_ notification: IOBluetoothUserNotification,
                                 device: IOBluetoothDevice) {
-        triggerSketchybar()
+        refresh()
         notifyIfWatched(device: device, connected: true)
         // 注册该设备的断开通知
         device.register(forDisconnectNotification: self,
@@ -122,13 +124,20 @@ class BluetoothObserver: NSObject {
 
     @objc func deviceDisconnected(_ notification: IOBluetoothUserNotification,
                                    device: IOBluetoothDevice) {
-        triggerSketchybar()
+        refresh()
         notifyIfWatched(device: device, connected: false)
     }
 
-    /// 触发所有蓝牙设备的 sketchybar 事件
-    private func triggerSketchybar() {
-        SketchyBar.trigger(Self.devices.map { "\($0.item)_status_change" })
+    /// 查询关注设备的连接状态，把 CONNECTED 参数推给每个 item 的事件
+    /// sketchybar 插件只读参数，不再自行调用 blueutil（它没有蓝牙 TCC 权限）
+    private func refresh() {
+        let connected = Set((IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? [])
+            .filter { $0.isConnected() }
+            .compactMap { $0.addressString?.lowercased() })
+        for d in Self.devices {
+            SketchyBar.trigger("\(d.item)_status_change",
+                ["CONNECTED=\(connected.contains(d.mac) ? 1 : 0)"])
+        }
     }
 
     /// 如果是关注列表中的设备，发送系统通知
