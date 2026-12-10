@@ -30,10 +30,11 @@ rex.bind("tab/shift+x", "client.tab.close_others")
 rex.bind("tab/enter", "client.mode.exit")
 
 -- sidebar
+rex.unbind("cmd+/")
 rex.bind("cmd+b", "client.sidebar.toggle")
 
 -- quick terminal
-rex.bind("cmd+/", "client.quick_terminal.toggle")
+-- rex.bind("cmd+/", "client.quick_terminal.toggle")
 
 -- resize
 rex.mode("resize", { exclusive = true })
