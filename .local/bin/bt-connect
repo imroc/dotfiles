@@ -9,7 +9,8 @@
 # falls on AeroSpace.app (which must be listed in Privacy > Bluetooth).
 #
 # 连接成功/断开的系统通知由 sketchybar-notifier 守护进程统一处理（IOBluetooth 事件驱动），
-# 本脚本只负责：1) 执行蓝牙操作  2) "正在连接"提示  3) 连接失败提示（超时无 IOBluetooth 事件）
+# 本脚本只负责：1) 执行蓝牙操作  2) "正在连接"提示  3) 连接失败提示。
+# 连接失败时重试一次：耳机刚从手机等其它设备断开时，Mac 首次寻呼常拿不到响应。
 
 case "$1" in
   freearc)
@@ -42,10 +43,17 @@ if connected = \"1\" then
     do shell script blu & \" --disconnect \" & deviceAddr
 else
     display notification \"正在连接...\" with title deviceName sound name \"Tink\"
-    try
-        do shell script blu & \" --connect \" & deviceAddr & \" --wait-connect \" & deviceAddr & \" 5\"
-    on error
-        display notification \"连接失败，请确认耳机已开启\" with title deviceName sound name \"Basso\"
-    end try
+    set ok to false
+    repeat 2 times
+        try
+            do shell script blu & \" --connect \" & deviceAddr & \" --wait-connect \" & deviceAddr & \" 5\"
+            set ok to true
+            exit repeat
+        end try
+        delay 2
+    end repeat
+    if not ok then
+        display notification \"连接失败：请确认耳机已开机、且未连接手机等其它设备\" with title deviceName sound name \"Basso\"
+    end if
 end if
 "
