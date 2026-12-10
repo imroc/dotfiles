@@ -50,7 +50,7 @@ automatically-unhide-macos-hidden-apps = true
 # even when they are invisible.
 # This config version is only available since 'config-version = 2'
 # Fallback value (if you omit the key): persistent-workspaces = []
-persistent-workspaces = ["A", "C", "D", "E", "F", "G", "I", "K", "L", "M", "O", "P", "Q", "R", "S", "T", "V", "W", "X", "Z"]
+persistent-workspaces = ["A", "B", "C", "D", "E", "F", "G", "I", "K", "L", "M", "O", "P", "Q", "R", "S", "T", "V", "W", "X", "Z"]
 
 # Possible values: (qwerty|dvorak|colemak)
 # See https://nikitabobko.github.io/AeroSpace/guide#key-mapping
@@ -153,6 +153,17 @@ gaps.outer.top = [
       'mode main',
       'exec-and-forget sketchybar --trigger aerospace_workspace_mode_enabled_changed AEROSPACE_WORKSPACE_MODE_ENABLED=false',
       'move-node-to-workspace A --focus-follows-window'
+    ]
+    # B: 预留（暂不放应用）
+    b = [
+      'mode main',
+      'exec-and-forget sketchybar --trigger aerospace_workspace_mode_enabled_changed AEROSPACE_WORKSPACE_MODE_ENABLED=false',
+      'workspace B'
+    ]
+    shift-b = [
+      'mode main',
+      'exec-and-forget sketchybar --trigger aerospace_workspace_mode_enabled_changed AEROSPACE_WORKSPACE_MODE_ENABLED=false',
+      'move-node-to-workspace B --focus-follows-window'
     ]
     # Chrome (浏览器)
     c = [
